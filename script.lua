@@ -1,286 +1,376 @@
--- WELO HUB // SHREK BACKROOMS (V12 - NOVA EDIÇÃO LEVE)
+-- WELO HUB // SHREK BACKROOMS (RAYFIELD EDITION - LEVE)
+
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
-local Lighting = game:GetService("Lighting")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local VirtualInputManager = pcall(function() return game:GetService("VirtualInputManager") end) and game:GetService("VirtualInputManager") or nil
 
 local LocalPlayer = Players.LocalPlayer
-local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+local Camera = Workspace.CurrentCamera
 
-if PlayerGui:FindFirstChild("WeloShrekV12") then
-	PlayerGui.WeloShrekV12:Destroy()
-end
+local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
 
-----------------------------------------------------
--- ESTADO DA NOVA EDIÇÃO
-----------------------------------------------------
+local Window = Rayfield:CreateWindow({
+	Name = "Welo Hub | Shrek Backrooms",
+	LoadingTitle = "Welo Hub",
+	LoadingSubtitle = "Rayfield sem travar",
+	ConfigurationSaving = {
+		Enabled = false
+	},
+	KeySystem = false
+})
+
 local Config = {
-	AutoGabinete = false,
-	AutoCoin = false,
-	EspMovel = false,
-	MenuVisivel = true,
-	AlcanceMax = 60,
-	Intervalo = 0.85,
+	AimbotAtivo = false,
+	AutoApertarAtivo = false,
+	AutoTpMonstro = false,
+	AutoSearchItems = false,
+	EspMonstros = false,
+	DistanciaAimbot = 140,
+	SuavidadeMira = 0.25,
+	DelayAcao = 0.22,
+	DistanciaTp = 5
 }
 
-local MapaCache = {}
-local UltimaAtualizacaoMapa = 0
-local EspHighlights = {}
-local UltimaPosicao = {}
+local EspCache = {}
 
-local function pegarMapaCache(forcar)
-	local agora = os.clock()
-	if forcar or #MapaCache == 0 or (agora - UltimaAtualizacaoMapa) > 5.0 then
-		MapaCache = Workspace:GetDescendants()
-		UltimaAtualizacaoMapa = agora
-	end
-	return MapaCache
-end
-
-local function pegarHrp()
+local function getHrp()
 	local char = LocalPlayer.Character
-	return char and char:FindFirstChild("HumanoidRootPart")
+	if not char then return nil end
+	return char:FindFirstChild("HumanoidRootPart")
 end
 
-local function ehJogadorReal(model)
-	if not model then return false end
-	if LocalPlayer.Character and model == LocalPlayer.Character then return true end
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr.Character and model == plr.Character then return true end
-	end
-	return false
+local function getPastaMonstros()
+	return Workspace:FindFirstChild("Monsters")
 end
 
-local function pegarPosicao(obj)
-	if not obj then return nil end
-	if obj:IsA("BasePart") then
-		return obj.Position
-	elseif obj:IsA("Model") then
-		local ok, cf = pcall(function() return obj:GetPivot() end)
-		if ok and cf then return cf.Position end
-	end
-	return nil
+local function getPastaSearchItems()
+	return Workspace:FindFirstChild("SearchItems")
 end
 
-----------------------------------------------------
--- ESP APENAS EM MONSTROS QUE SE MECHEM
-----------------------------------------------------
-local function limparEsp()
-	for model, hl in pairs(EspHighlights) do
-		if hl and hl.Parent then
-			hl:Destroy()
+local function pegarVidaMonstro(modelo)
+	if not modelo then return nil, nil end
+
+	local cfg = modelo:FindFirstChild("Configuration")
+	if cfg then
+		local healthVal = cfg:FindFirstChild("Health")
+		if healthVal and (healthVal:IsA("NumberValue") or healthVal:IsA("IntValue")) then
+			return healthVal.Value, healthVal
 		end
-		EspHighlights[model] = nil
+	end
+
+	local hum = modelo:FindFirstChildOfClass("Humanoid")
+	if hum then
+		return hum.Health, hum
+	end
+
+	return nil, nil
+end
+
+local function pegarParteAlvo(modelo)
+	if not modelo then return nil end
+	return modelo:FindFirstChild("Head")
+		or modelo:FindFirstChild("UpperTorso")
+		or modelo:FindFirstChild("HumanoidRootPart")
+		or modelo.PrimaryPart
+		or modelo:FindFirstChildWhichIsA("BasePart")
+end
+
+local function limparEsp()
+	for modelo, dados in pairs(EspCache) do
+		if dados.Highlight then dados.Highlight:Destroy() end
+		if dados.Billboard then dados.Billboard:Destroy() end
+		EspCache[modelo] = nil
 	end
 end
 
-local function atualizarEspMovel()
-	if not Config.EspMovel then
-		limparEsp()
+local function atualizarEspMonstro(modelo)
+	local parte = pegarParteAlvo(modelo)
+	if not parte or not parte:IsA("BasePart") then return end
+
+	local vida = pegarVidaMonstro(modelo)
+	local hrp = getHrp()
+	local dist = hrp and math.floor((parte.Position - hrp.Position).Magnitude) or 0
+
+	local dados = EspCache[modelo]
+	if not dados then
+		local hl = Instance.new("Highlight")
+		hl.Name = "WeloEspHighlight"
+		hl.FillTransparency = 0.65
+		hl.OutlineTransparency = 0
+		hl.FillColor = Color3.fromRGB(255, 65, 65)
+		hl.OutlineColor = Color3.fromRGB(255, 210, 80)
+		hl.Adornee = modelo
+		hl.Parent = modelo
+
+		local bb = Instance.new("BillboardGui")
+		bb.Name = "WeloEspTag"
+		bb.Adornee = parte
+		bb.Size = UDim2.new(0, 170, 0, 42)
+		bb.StudsOffset = Vector3.new(0, 3.2, 0)
+		bb.AlwaysOnTop = true
+		bb.Parent = parte
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, 0, 1, 0)
+		lbl.BackgroundTransparency = 0.35
+		lbl.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
+		lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+		lbl.TextScaled = true
+		lbl.Font = Enum.Font.GothamBold
+		lbl.Parent = bb
+
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 6)
+		corner.Parent = lbl
+
+		dados = { Highlight = hl, Billboard = bb, Label = lbl }
+		EspCache[modelo] = dados
+	end
+
+	local textoVida = vida ~= nil and ("HP: " .. tostring(math.floor(vida))) or "HP: ?"
+	dados.Label.Text = string.format("%s | %s | %dm", modelo.Name, textoVida, dist)
+end
+
+local function pegarMonstroMaisProximo(maxDist)
+	local pasta = getPastaMonstros()
+	local hrp = getHrp()
+	if not pasta or not hrp then return nil, nil end
+
+	local melhorModelo = nil
+	local melhorParte = nil
+	local menorDist = maxDist or math.huge
+
+	for _, filho in ipairs(pasta:GetChildren()) do
+		if filho:IsA("Model") then
+			local parte = pegarParteAlvo(filho)
+			if parte and parte:IsA("BasePart") then
+				local dist = (parte.Position - hrp.Position).Magnitude
+				if dist < menorDist then
+					menorDist = dist
+					melhorModelo = filho
+					melhorParte = parte
+				end
+			end
+		end
+	end
+
+	return melhorModelo, melhorParte
+end
+
+local function apertarNaTelaOuArma()
+	local char = LocalPlayer.Character
+	if char then
+		local tool = char:FindFirstChildOfClass("Tool")
+		if tool then
+			pcall(function() tool:Activate() end)
+		end
+	end
+
+	if typeof(mouse1click) == "function" then
+		pcall(mouse1click)
 		return
 	end
 
-	local ativosAgora = {}
-	for _, obj in ipairs(pegarMapaCache(false)) do
-		if obj:IsA("Model") and not ehJogadorReal(obj) then
-			local hum = obj:FindFirstChildOfClass("Humanoid")
-			local nome = obj.Name:lower()
-			if (hum and hum.Health > 0) or nome:find("shrek") or nome:find("entity") or nome:find("monster") then
-				local pos = pegarPosicao(obj)
-				if pos then
-					local ant = UltimaPosicao[obj]
-					UltimaPosicao[obj] = pos
-					if ant and (pos - ant).Magnitude > 0.2 then
-						ativosAgora[obj] = true
-						local hl = EspHighlights[obj]
-						if not hl or not hl.Parent then
-							hl = Instance.new("Highlight")
-							hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-							hl.FillColor = Color3.fromRGB(230, 80, 80)
-							hl.FillTransparency = 0.65
-							hl.OutlineColor = Color3.fromRGB(255, 210, 210)
-							hl.Adornee = obj
-							hl.Parent = PlayerGui
-							EspHighlights[obj] = hl
+	if VirtualInputManager and Camera then
+		local vp = Camera.ViewportSize
+		local x, y = vp.X * 0.5, vp.Y * 0.5
+		pcall(function()
+			VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 1)
+			task.wait(0.03)
+			VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 1)
+		end)
+	end
+end
+
+local function interagirComItem(inst)
+	local hrp = getHrp()
+	if not hrp or not inst then return end
+
+	local parte = nil
+	if inst:IsA("BasePart") then
+		parte = inst
+	elseif inst:IsA("Model") then
+		parte = inst.PrimaryPart or inst:FindFirstChildWhichIsA("BasePart")
+	end
+
+	if parte and parte:IsA("BasePart") then
+		pcall(function()
+			hrp.CFrame = parte.CFrame * CFrame.new(0, 2.5, 0)
+		end)
+
+		local prompt = parte:FindFirstChildOfClass("ProximityPrompt") or inst:FindFirstChildWhichIsA("ProximityPrompt", true)
+		if prompt and typeof(fireproximityprompt) == "function" then
+			pcall(fireproximityprompt, prompt)
+		end
+
+		if typeof(firetouchinterest) == "function" then
+			pcall(function()
+				firetouchinterest(hrp, parte, 0)
+				task.wait(0.03)
+				firetouchinterest(hrp, parte, 1)
+			end)
+		end
+	end
+end
+
+local TabCombate = Window:CreateTab("Combate & TP", 4483362458)
+local TabColeta = Window:CreateTab("SearchItems & ESP", 4483362458)
+
+TabCombate:CreateToggle({
+	Name = "Aimbot (Travado no Monstro)",
+	CurrentValue = false,
+	Callback = function(v)
+		Config.AimbotAtivo = v
+	end
+})
+
+TabCombate:CreateToggle({
+	Name = "Ficar Apertando Automaticamente",
+	CurrentValue = false,
+	Callback = function(v)
+		Config.AutoApertarAtivo = v
+	end
+})
+
+TabCombate:CreateToggle({
+	Name = "Teleporte em Todos os Monstros",
+	CurrentValue = false,
+	Callback = function(v)
+		Config.AutoTpMonstro = v
+	end
+})
+
+TabCombate:CreateSlider({
+	Name = "Alcance do Aimbot (Studs)",
+	Range = {30, 350},
+	Increment = 10,
+	CurrentValue = 140,
+	Callback = function(v)
+		Config.DistanciaAimbot = v
+	end
+})
+
+TabCombate:CreateSlider({
+	Name = "Suavidade da Mira",
+	Range = {0.05, 1},
+	Increment = 0.05,
+	CurrentValue = 0.25,
+	Callback = function(v)
+		Config.SuavidadeMira = v
+	end
+})
+
+TabColeta:CreateToggle({
+	Name = "TP e Pegar Tudo (SearchItems)",
+	CurrentValue = false,
+	Callback = function(v)
+		Config.AutoSearchItems = v
+	end
+})
+
+TabColeta:CreateToggle({
+	Name = "ESP Monstros + Vida (HP)",
+	CurrentValue = false,
+	Callback = function(v)
+		Config.EspMonstros = v
+		if not v then
+			limparEsp()
+		end
+	end
+})
+
+-- Aimbot suave sem travar o jogo
+RunService.RenderStepped:Connect(function()
+	if not Config.AimbotAtivo or not Camera then return end
+	local _, parte = pegarMonstroMaisProximo(Config.DistanciaAimbot)
+	if parte then
+		local alvoCF = CFrame.lookAt(Camera.CFrame.Position, parte.Position)
+		Camera.CFrame = Camera.CFrame:Lerp(alvoCF, Config.SuavidadeMira)
+	end
+end)
+
+-- Loop de ficar apertando
+task.spawn(function()
+	while true do
+		if Config.AutoApertarAtivo then
+			apertarNaTelaOuArma()
+		end
+		task.wait(math.max(0.08, Config.DelayAcao))
+	end
+end)
+
+-- Loop de teleporte em todos os monstros
+task.spawn(function()
+	while true do
+		if Config.AutoTpMonstro then
+			local pasta = getPastaMonstros()
+			local hrp = getHrp()
+			if pasta and hrp then
+				for _, monstro in ipairs(pasta:GetChildren()) do
+					if not Config.AutoTpMonstro then break end
+					if monstro:IsA("Model") then
+						local parte = pegarParteAlvo(monstro)
+						if parte and parte:IsA("BasePart") then
+							pcall(function()
+								hrp.CFrame = parte.CFrame * CFrame.new(0, 0, -Config.DistanciaTp)
+							end)
+							task.wait(Config.DelayAcao)
 						end
 					end
 				end
 			end
 		end
+		task.wait(0.25)
 	end
+end)
 
-	for model, hl in pairs(EspHighlights) do
-		if not ativosAgora[model] or not model.Parent then
-			if hl and hl.Parent then hl:Destroy() end
-			EspHighlights[model] = nil
-		end
-	end
-end
-
-----------------------------------------------------
--- FILE GABINETE & FARM COIN
-----------------------------------------------------
-local function ehGabinete(prompt)
-	local p = prompt and prompt.Parent
-	while p and p ~= Workspace do
-		local n = p.Name:lower()
-		if n:find("file gabinete", 1, true) or (n:find("file") and n:find("gabinete")) or n:find("cabinet") then
-			return true
-		end
-		p = p.Parent
-	end
-	return false
-end
-
-local function rodarGabinete()
-	local hrp = pegarHrp()
-	if not hrp then return end
-
-	for _, obj in ipairs(pegarMapaCache(false)) do
-		if not Config.AutoGabinete then break end
-		if obj:IsA("ProximityPrompt") and obj.Enabled and ehGabinete(obj) then
-			local pos = pegarPosicao(obj.Parent)
-			if pos and (pos - hrp.Position).Magnitude <= Config.AlcanceMax then
-				pcall(function()
-					hrp.CFrame = CFrame.new(pos + Vector3.new(0, 2, 2.5), pos)
-					obj.HoldDuration = 0
-					fireproximityprompt(obj)
-				end)
-				task.wait(0.35)
-			end
-		end
-	end
-end
-
-local function rodarCoin()
-	local hrp = pegarHrp()
-	if not hrp then return end
-
-	for _, obj in ipairs(pegarMapaCache(false)) do
-		if not Config.AutoCoin then break end
-		if obj:IsA("BasePart") or obj:IsA("Model") then
-			local n = obj.Name:lower()
-			if n:find("coin") or n:find("moeda") then
-				local pos = pegarPosicao(obj)
-				if pos and (pos - hrp.Position).Magnitude <= Config.AlcanceMax then
-					pcall(function()
-						hrp.CFrame = CFrame.new(pos + Vector3.new(0, 1.5, 0))
-					end)
-					task.wait(0.2)
+-- Loop de SearchItems
+task.spawn(function()
+	while true do
+		if Config.AutoSearchItems then
+			local pastaItems = getPastaSearchItems()
+			if pastaItems then
+				for _, item in ipairs(pastaItems:GetChildren()) do
+					if not Config.AutoSearchItems then break end
+					interagirComItem(item)
+					task.wait(Config.DelayAcao)
 				end
 			end
 		end
-	end
-end
-
-local function modoLisoUmaVez()
-	pcall(function()
-		Lighting.GlobalShadows = false
-		for _, v in ipairs(Lighting:GetChildren()) do
-			if v:IsA("PostEffect") or v:IsA("Atmosphere") then
-				v.Enabled = false
-			end
-		end
-	end)
-
-	local desc = pegarMapaCache(true)
-	for i = 1, #desc do
-		local obj = desc[i]
-		if obj:IsA("BasePart") then
-			pcall(function()
-				obj.CastShadow = false
-				obj.Material = Enum.Material.SmoothPlastic
-			end)
-		elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") then
-			pcall(function() obj.Enabled = false end)
-		end
-		if i % 600 == 0 then
-			task.wait()
-		end
-	end
-end
-
-----------------------------------------------------
--- INTERFACE V12 + ABRIR/FECHAR
-----------------------------------------------------
-local Gui = Instance.new("ScreenGui")
-Gui.Name = "WeloShrekV12"
-Gui.ResetOnSpawn = false
-Gui.Parent = PlayerGui
-
-local ToggleMenuBtn = Instance.new("TextButton")
-ToggleMenuBtn.Size = UDim2.new(0, 118, 0, 28)
-ToggleMenuBtn.Position = UDim2.new(0.82, 0, 0.14, 0)
-ToggleMenuBtn.BackgroundColor3 = Color3.fromRGB(28, 30, 38)
-ToggleMenuBtn.TextColor3 = Color3.fromRGB(240, 242, 248)
-ToggleMenuBtn.Font = Enum.Font.GothamBold
-ToggleMenuBtn.TextSize = 10
-ToggleMenuBtn.Text = "MENU: ABERTO"
-ToggleMenuBtn.Active = true
-ToggleMenuBtn.Draggable = true
-ToggleMenuBtn.Parent = Gui
-
-local Main = Instance.new("Frame")
-Main.Size = UDim2.new(0, 230, 0, 195)
-Main.Position = UDim2.new(0.03, 0, 0.24, 0)
-Main.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
-Main.Active = true
-Main.Draggable = true
-Main.Parent = Gui
-
-local function alternarMenu()
-	Config.MenuVisivel = not Config.MenuVisivel
-	Main.Visible = Config.MenuVisivel
-	ToggleMenuBtn.Text = Config.MenuVisivel and "MENU: ABERTO" or "MENU: FECHADO"
-end
-
-ToggleMenuBtn.MouseButton1Click:Connect(alternarMenu)
-UserInputService.InputBegan:Connect(function(inp, gp)
-	if not gp and inp.KeyCode == Enum.KeyCode.RightControl then
-		alternarMenu()
+		task.wait(0.3)
 	end
 end)
 
-local function addBtn(txt, y, fn)
-	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1, -16, 0, 32)
-	b.Position = UDim2.new(0, 8, 0, y)
-	b.BackgroundColor3 = Color3.fromRGB(34, 38, 48)
-	b.TextColor3 = Color3.fromRGB(238, 242, 248)
-	b.Font = Enum.Font.GothamBold
-	b.TextSize = 11
-	b.Text = txt
-	b.Parent = Main
-	b.MouseButton1Click:Connect(function() fn(b) end)
-end
-
-addBtn("FILE GABINETE: OFF", 10, function(b)
-	Config.AutoGabinete = not Config.AutoGabinete
-	b.Text = Config.AutoGabinete and "FILE GABINETE: ON" or "FILE GABINETE: OFF"
-end)
-
-addBtn("FARM COIN: OFF", 48, function(b)
-	Config.AutoCoin = not Config.AutoCoin
-	b.Text = Config.AutoCoin and "FARM COIN: ON" or "FARM COIN: OFF"
-end)
-
-addBtn("ESP MÓVEL: OFF", 86, function(b)
-	Config.EspMovel = not Config.EspMovel
-	b.Text = Config.EspMovel and "ESP MÓVEL: ON" or "ESP MÓVEL: OFF"
-	if not Config.EspMovel then limparEsp() end
-end)
-
-addBtn("MODO LISO (1X)", 124, function(b)
-	b.Text = "APLICANDO..."
-	modoLisoUmaVez()
-	b.Text = "MODO LISO: OK"
-end)
-
+-- Loop leve do ESP com vida dos monstros
 task.spawn(function()
 	while true do
-		if Config.AutoGabinete then rodarGabinete() end
-		if Config.AutoCoin then rodarCoin() end
-		if Config.EspMovel then atualizarEspMovel() end
-		task.wait(Config.Intervalo)
+		if Config.EspMonstros then
+			local pasta = getPastaMonstros()
+			if pasta then
+				local ativos = {}
+				for _, monstro in ipairs(pasta:GetChildren()) do
+					if monstro:IsA("Model") then
+						ativos[monstro] = true
+						atualizarEspMonstro(monstro)
+					end
+				end
+				for modelo, dados in pairs(EspCache) do
+					if not ativos[modelo] or not modelo.Parent then
+						if dados.Highlight then dados.Highlight:Destroy() end
+						if dados.Billboard then dados.Billboard:Destroy() end
+						EspCache[modelo] = nil
+					end
+				end
+			end
+		end
+		task.wait(0.4)
 	end
 end)
+
+Rayfield:Notify({
+	Title = "Welo Hub Carregado",
+	Content = "Rayfield pronto: Aimbot, Auto Apertar, TP Monstros, SearchItems e HP.",
+	Duration = 4
+})
