@@ -1,4 +1,4 @@
--- WELO HUB // SHREK BACKROOMS - TUDO AJUSTADO (RAYFIELD)
+-- WELO HUB // 1 HIT + INSTANT PROMPT + HITBOX + RAYFIELD
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -11,29 +11,31 @@ local Camera = Workspace.CurrentCamera
 local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
 
 local Window = Rayfield:CreateWindow({
-	Name = "Welo Hub | Shrek Backrooms",
+	Name = "Welo Hub | 1 Hit & Hitbox",
 	LoadingTitle = "Welo Hub",
-	LoadingSubtitle = "ESP + Coins/SearchItems + Ataque",
+	LoadingSubtitle = "1 Hit + Instant Prompt + Hitbox",
 	ConfigurationSaving = { Enabled = false },
 	KeySystem = false
 })
 
 local Config = {
-	AimbotAtivo = false,
+	UmHitAtivo = false,
 	AutoAtacar = false,
 	AutoTpMonstro = false,
 	HitboxAtiva = false,
+	InstantPromptAtivo = false,
 	AutoColetar = false,
 	EspAtivo = false,
-	DistanciaAimbot = 160,
-	SuavidadeMira = 0.3,
-	TamanhoHitbox = 22,
-	DelayAcao = 0.16,
-	DistanciaTp = 4
+	AimbotAtivo = false,
+	TamanhoHitbox = 28,
+	DelayAcao = 0.1,
+	DistanciaTp = 4,
+	DistanciaAimbot = 180,
+	SuavidadeMira = 0.35
 }
 
+local HitboxOriginais = {}
 local EspObjetos = {}
-local HitboxSalvos = {}
 
 local function getChar()
 	return LocalPlayer.Character
@@ -52,173 +54,58 @@ local function getPastaSearchItems()
 	return Workspace:FindFirstChild("SearchItems")
 end
 
-local function pegarParteBase(inst)
-	if not inst then return nil end
-	if inst:IsA("BasePart") then
-		return inst
-	elseif inst:IsA("Model") then
-		return inst:FindFirstChild("HumanoidRootPart")
-			or inst:FindFirstChild("UpperTorso")
-			or inst:FindFirstChild("Torso")
-			or inst:FindFirstChild("Head")
-			or inst.PrimaryPart
-			or inst:FindFirstChildWhichIsA("BasePart", true)
-	end
-	return inst:FindFirstChildWhichIsA("BasePart", true)
+local function pegarParteAlvo(modelo)
+	if not modelo then return nil end
+	if modelo:IsA("BasePart") then return modelo end
+	return modelo:FindFirstChild("HumanoidRootPart")
+		or modelo:FindFirstChild("UpperTorso")
+		or modelo:FindFirstChild("Torso")
+		or modelo:FindFirstChild("Head")
+		or modelo.PrimaryPart
+		or modelo:FindFirstChildWhichIsA("BasePart", true)
 end
 
 local function pegarVida(modelo)
 	if not modelo then return nil end
+	local cfg = modelo:FindFirstChild("Configuration")
+	if cfg then
+		local h = cfg:FindFirstChild("Health")
+		if h and (h:IsA("NumberValue") or h:IsA("IntValue")) then
+			return h.Value, h
+		end
+	end
+	local hum = modelo:FindFirstChildOfClass("Humanoid") or modelo:FindFirstChildWhichIsA("Humanoid", true)
+	if hum then
+		return hum.Health, hum
+	end
+	return nil, nil
+end
+
+local function forcarUmHit(modelo)
+	if not modelo then return end
 
 	local cfg = modelo:FindFirstChild("Configuration")
 	if cfg then
-		local healthVal = cfg:FindFirstChild("Health")
-		if healthVal and (healthVal:IsA("NumberValue") or healthVal:IsA("IntValue")) then
-			return healthVal.Value
+		local h = cfg:FindFirstChild("Health")
+		if h and (h:IsA("NumberValue") or h:IsA("IntValue")) then
+			pcall(function() h.Value = 0 end)
 		end
 	end
 
 	local hum = modelo:FindFirstChildOfClass("Humanoid") or modelo:FindFirstChildWhichIsA("Humanoid", true)
 	if hum then
-		return hum.Health
-	end
-
-	return nil
-end
-
-local function limparEsp()
-	for alvo, itens in pairs(EspObjetos) do
-		for _, obj in ipairs(itens) do
-			pcall(function()
-				if obj and obj.Parent then
-					obj:Destroy()
-				end
-			end)
-		end
-		EspObjetos[alvo] = nil
-	end
-end
-
-local function criarOuAtualizarEsp(modelo)
-	if not modelo or not modelo.Parent then return end
-	local parte = pegarParteBase(modelo)
-	if not parte or not parte:IsA("BasePart") then return end
-
-	local hrp = getHrp()
-	local dist = hrp and math.floor((parte.Position - hrp.Position).Magnitude) or 0
-	local vida = pegarVida(modelo)
-	local textoVida = vida ~= nil and ("HP: " .. tostring(math.floor(vida))) or "HP: ?"
-
-	local entry = EspObjetos[modelo]
-	if not entry then
-		local criadas = {}
-
-		local hl = Instance.new("Highlight")
-		hl.Name = "Welo_HL"
-		hl.FillColor = Color3.fromRGB(255, 55, 55)
-		hl.OutlineColor = Color3.fromRGB(255, 230, 90)
-		hl.FillTransparency = 0.55
-		hl.OutlineTransparency = 0
-		hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-		hl.Adornee = modelo
-		hl.Parent = LocalPlayer:FindFirstChildOfClass("PlayerGui") or Workspace
-		table.insert(criadas, hl)
-
-		local bb = Instance.new("BillboardGui")
-		bb.Name = "Welo_ESP"
-		bb.Adornee = parte
-		bb.Size = UDim2.new(0, 190, 0, 44)
-		bb.StudsOffset = Vector3.new(0, 3.5, 0)
-		bb.AlwaysOnTop = true
-		bb.MaxDistance = 1000
-		bb.Parent = LocalPlayer:FindFirstChildOfClass("PlayerGui") or Workspace
-		table.insert(criadas, bb)
-
-		local frame = Instance.new("Frame")
-		frame.Size = UDim2.new(1, 0, 1, 0)
-		frame.BackgroundColor3 = Color3.fromRGB(15, 17, 22)
-		frame.BackgroundTransparency = 0.25
-		frame.BorderSizePixel = 0
-		frame.Parent = bb
-
-		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 8)
-		corner.Parent = frame
-
-		local lbl = Instance.new("TextLabel")
-		lbl.Name = "Texto"
-		lbl.Size = UDim2.new(1, -8, 1, -4)
-		lbl.Position = UDim2.new(0, 4, 0, 2)
-		lbl.BackgroundTransparency = 1
-		lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-		lbl.TextStrokeTransparency = 0.2
-		lbl.TextScaled = true
-		lbl.Font = Enum.Font.GothamBold
-		lbl.Parent = frame
-
-		entry = {
-			Items = criadas,
-			Label = lbl,
-			Billboard = bb,
-			Highlight = hl
-		}
-		EspObjetos[modelo] = entry
-	end
-
-	if entry.Billboard and entry.Billboard.Adornee ~= parte then
-		entry.Billboard.Adornee = parte
-	end
-	if entry.Label then
-		entry.Label.Text = string.format("%s | %s | %dm", modelo.Name, textoVida, dist)
-	end
-end
-
-local function restaurarHitboxes()
-	for parte, dados in pairs(HitboxSalvos) do
 		pcall(function()
-			if parte and parte.Parent then
-				parte.Size = dados.Size
-				parte.Transparency = dados.Transparency
-				parte.CanCollide = dados.CanCollide
-			end
+			hum.Health = 0
 		end)
-		HitboxSalvos[parte] = nil
 	end
 end
 
-local function aplicarHitboxMonstros()
-	local pasta = getPastaMonstros()
-	if not pasta then return end
-
-	for _, monstro in ipairs(pasta:GetChildren()) do
-		if monstro:IsA("Model") then
-			local parte = pegarParteBase(monstro)
-			if parte and parte:IsA("BasePart") then
-				if not HitboxSalvos[parte] then
-					HitboxSalvos[parte] = {
-						Size = parte.Size,
-						Transparency = parte.Transparency,
-						CanCollide = parte.CanCollide
-					}
-				end
-				pcall(function()
-					parte.Size = Vector3.new(Config.TamanhoHitbox, Config.TamanhoHitbox, Config.TamanhoHitbox)
-					parte.Transparency = 0.75
-					parte.CanCollide = false
-				end)
-			end
-		end
-	end
-end
-
-local function acionarAtaque()
+local function cliqueRapido()
 	local char = getChar()
 	if char then
 		local tool = char:FindFirstChildOfClass("Tool")
 		if tool then
-			pcall(function()
-				tool:Activate()
-			end)
+			pcall(function() tool:Activate() end)
 		end
 	end
 
@@ -231,64 +118,172 @@ local function acionarAtaque()
 		local x, y = vp.X * 0.5, vp.Y * 0.5
 		pcall(function()
 			VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 1)
-			task.wait(0.02)
+			task.wait(0.015)
 			VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 1)
 		end)
 	end
 end
 
-local function coletarItem(inst)
-	local hrp = getHrp()
-	if not hrp or not inst or not inst.Parent then return end
+local function aplicarHitboxReal(ativar)
+	local pasta = getPastaMonstros()
+	if not pasta then return end
 
-	local parte = pegarParteBase(inst)
-	if parte and parte:IsA("BasePart") then
+	for _, monstro in ipairs(pasta:GetChildren()) do
+		if monstro:IsA("Model") then
+			for _, obj in ipairs(monstro:GetDescendants()) do
+				if obj:IsA("BasePart") and obj.Name ~= "HumanoidRootPart" then
+					-- mantém partes visuais intactas e foca na parte principal de contato
+				end
+			end
+			local parte = pegarParteAlvo(monstro)
+			if parte and parte:IsA("BasePart") then
+				if ativar then
+					if not HitboxOriginais[parte] then
+						HitboxOriginais[parte] = {
+							Size = parte.Size,
+							Transparency = parte.Transparency,
+							CanCollide = parte.CanCollide,
+							Massless = parte.Massless
+						}
+					end
+					pcall(function()
+						parte.Massless = true
+						parte.CanCollide = false
+						parte.Size = Vector3.new(Config.TamanhoHitbox, Config.TamanhoHitbox, Config.TamanhoHitbox)
+						parte.Transparency = math.max(parte.Transparency, 0.7)
+					end)
+				else
+					local orig = HitboxOriginais[parte]
+					if orig then
+						pcall(function()
+							parte.Size = orig.Size
+							parte.Transparency = orig.Transparency
+							parte.CanCollide = orig.CanCollide
+							parte.Massless = orig.Massless
+						end)
+						HitboxOriginais[parte] = nil
+					end
+				end
+			end
+		end
+	end
+end
+
+local function dispararPromptInstantaneo(prompt)
+	if not prompt or not prompt:IsA("ProximityPrompt") then return end
+	pcall(function()
+		prompt.HoldDuration = 0
+		prompt.MaxActivationDistance = math.max(prompt.MaxActivationDistance, 50)
+	end)
+
+	if typeof(fireproximityprompt) == "function" then
+		pcall(fireproximityprompt, prompt)
+	else
 		pcall(function()
-			hrp.CFrame = parte.CFrame * CFrame.new(0, 2, 0)
+			prompt:InputHoldBegin()
+			task.wait(0.02)
+			prompt:InputHoldEnd()
 		end)
+	end
+end
 
-		if typeof(firetouchinterest) == "function" then
+local function prepararTodosPrompts()
+	for _, desc in ipairs(Workspace:GetDescendants()) do
+		if desc:IsA("ProximityPrompt") then
 			pcall(function()
-				firetouchinterest(hrp, parte, 0)
-				task.wait(0.02)
-				firetouchinterest(hrp, parte, 1)
+				desc.HoldDuration = 0
+			end)
+			if Config.InstantPromptAtivo then
+				dispararPromptInstantaneo(desc)
+			end
+		end
+	end
+end
+
+local function limparEsp()
+	for _, itens in pairs(EspObjetos) do
+		for _, obj in ipairs(itens) do
+			pcall(function()
+				if obj and obj.Parent then obj:Destroy() end
 			end)
 		end
 	end
+	table.clear(EspObjetos)
+end
 
-	local prompt = inst:IsA("ProximityPrompt") and inst or inst:FindFirstChildWhichIsA("ProximityPrompt", true)
-	if prompt then
-		if typeof(fireproximityprompt) == "function" then
-			pcall(fireproximityprompt, prompt)
-		else
-			pcall(function()
-				prompt:InputHoldBegin()
-				task.wait(0.05)
-				prompt:InputHoldEnd()
-			end)
+local function atualizarEsp()
+	local pasta = getPastaMonstros()
+	local hrp = getHrp()
+	if not pasta then return end
+
+	local ativos = {}
+	for _, monstro in ipairs(pasta:GetChildren()) do
+		if monstro:IsA("Model") then
+			ativos[monstro] = true
+			local parte = pegarParteAlvo(monstro)
+			if parte and parte:IsA("BasePart") then
+				local dist = hrp and math.floor((parte.Position - hrp.Position).Magnitude) or 0
+				local vida = pegarVida(monstro)
+				local textoVida = vida ~= nil and ("HP: " .. tostring(math.floor(vida))) or "HP: ?"
+
+				local entry = EspObjetos[monstro]
+				if not entry then
+					local criadas = {}
+
+					local bb = Instance.new("BillboardGui")
+					bb.Name = "Welo_HP_Tag"
+					bb.Adornee = parte
+					bb.Size = UDim2.new(0, 190, 0, 40)
+					bb.StudsOffset = Vector3.new(0, 3.5, 0)
+					bb.AlwaysOnTop = true
+					bb.Parent = LocalPlayer:FindFirstChildOfClass("PlayerGui") or Workspace
+					table.insert(criadas, bb)
+
+					local lbl = Instance.new("TextLabel")
+					lbl.Size = UDim2.new(1, 0, 1, 0)
+					lbl.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+					lbl.BackgroundTransparency = 0.25
+					lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+					lbl.TextScaled = true
+					lbl.Font = Enum.Font.GothamBold
+					lbl.Parent = bb
+
+					entry = { Items = criadas, Label = lbl, Billboard = bb }
+					EspObjetos[monstro] = entry
+				end
+
+				if entry.Billboard.Adornee ~= parte then
+					entry.Billboard.Adornee = parte
+				end
+				entry.Label.Text = string.format("%s | %s | %dm", monstro.Name, textoVida, dist)
+			end
 		end
 	end
 
-	local click = inst:IsA("ClickDetector") and inst or inst:FindFirstChildWhichIsA("ClickDetector", true)
-	if click and typeof(fireclickdetector) == "function" then
-		pcall(fireclickdetector, click)
+	for modelo, entry in pairs(EspObjetos) do
+		if not ativos[modelo] or not modelo.Parent then
+			for _, obj in ipairs(entry.Items) do
+				pcall(function() obj:Destroy() end)
+			end
+			EspObjetos[modelo] = nil
+		end
 	end
 end
 
 -- ABAS RAYFIELD
-local TabCombate = Window:CreateTab("Ataque & TP", 4483362458)
-local TabVisualColeta = Window:CreateTab("ESP & Coins", 4483362458)
+local TabCombate = Window:CreateTab("Combate & Hitbox", 4483362458)
+local TabColeta = Window:CreateTab("Prompt & SearchItems", 4483362458)
 
 TabCombate:CreateToggle({
-	Name = "Aimbot (Gruda na Mira)",
+	Name = "1 Hit (Zerar Vida + Finalizar)",
 	CurrentValue = false,
 	Callback = function(v)
-		Config.AimbotAtivo = v
+		Config.UmHitAtivo = v
 	end
 })
 
 TabCombate:CreateToggle({
-	Name = "Auto Atacar / Clicar Sozinho",
+	Name = "Clicar / Atacar Sozinho",
 	CurrentValue = false,
 	Callback = function(v)
 		Config.AutoAtacar = v
@@ -296,7 +291,29 @@ TabCombate:CreateToggle({
 })
 
 TabCombate:CreateToggle({
-	Name = "TP em Todos os Monstros",
+	Name = "Hitbox Grande (Pegar Tudo)",
+	CurrentValue = false,
+	Callback = function(v)
+		Config.HitboxAtiva = v
+		aplicarHitboxReal(v)
+	end
+})
+
+TabCombate:CreateSlider({
+	Name = "Tamanho da Hitbox",
+	Range = {8, 50},
+	Increment = 2,
+	CurrentValue = 28,
+	Callback = function(v)
+		Config.TamanhoHitbox = v
+		if Config.HitboxAtiva then
+			aplicarHitboxReal(true)
+		end
+	end
+})
+
+TabCombate:CreateToggle({
+	Name = "TP nos Monstros",
 	CurrentValue = false,
 	Callback = function(v)
 		Config.AutoTpMonstro = v
@@ -304,51 +321,40 @@ TabCombate:CreateToggle({
 })
 
 TabCombate:CreateToggle({
-	Name = "Aumentar Hitbox dos Monstros",
+	Name = "Aimbot (Travado no Alvo)",
 	CurrentValue = false,
 	Callback = function(v)
-		Config.HitboxAtiva = v
-		if v then
-			aplicarHitboxMonstros()
-		else
-			restaurarHitboxes()
-		end
+		Config.AimbotAtivo = v
 	end
 })
 
-TabCombate:CreateSlider({
-	Name = "Tamanho da Hitbox",
-	Range = {6, 45},
-	Increment = 2,
-	CurrentValue = 22,
-	Callback = function(v)
-		Config.TamanhoHitbox = v
-		if Config.HitboxAtiva then
-			aplicarHitboxMonstros()
-		end
-	end
-})
-
-TabVisualColeta:CreateToggle({
-	Name = "ESP Monstros + Vida (HP)",
+TabColeta:CreateToggle({
+	Name = "Instant Prompt (Sem Esperar)",
 	CurrentValue = false,
 	Callback = function(v)
-		Config.EspAtivo = v
-		if not v then
-			limparEsp()
-		end
+		Config.InstantPromptAtivo = v
+		prepararTodosPrompts()
 	end
 })
 
-TabVisualColeta:CreateToggle({
-	Name = "Auto TP e Pegar Tudo (SearchItems / Coins)",
+TabColeta:CreateToggle({
+	Name = "TP e Pegar Tudo (SearchItems)",
 	CurrentValue = false,
 	Callback = function(v)
 		Config.AutoColetar = v
 	end
 })
 
--- Aimbot suave no RenderStepped
+TabColeta:CreateToggle({
+	Name = "ESP Vida dos Monstros",
+	CurrentValue = false,
+	Callback = function(v)
+		Config.EspAtivo = v
+		if not v then limparEsp() end
+	end
+})
+
+-- Aimbot suave
 RunService.RenderStepped:Connect(function()
 	if not Config.AimbotAtivo or not Camera then return end
 	local pasta = getPastaMonstros()
@@ -360,7 +366,7 @@ RunService.RenderStepped:Connect(function()
 
 	for _, monstro in ipairs(pasta:GetChildren()) do
 		if monstro:IsA("Model") then
-			local parte = pegarParteBase(monstro)
+			local parte = pegarParteAlvo(monstro)
 			if parte and parte:IsA("BasePart") then
 				local d = (parte.Position - hrp.Position).Magnitude
 				if d < menorDist then
@@ -377,40 +383,79 @@ RunService.RenderStepped:Connect(function()
 	end
 end)
 
--- Loop de ataque automático
-task.spawn(function()
-	while true do
-		if Config.AutoAtacar then
-			acionarAtaque()
-		end
-		task.wait(Config.DelayAcao)
-	end
-end)
-
--- Loop de teleporte em monstros + hitbox
+-- Loop de 1 hit + hitbox + clique + TP
 task.spawn(function()
 	while true do
 		local pasta = getPastaMonstros()
 		local hrp = getHrp()
 
 		if Config.HitboxAtiva then
-			aplicarHitboxMonstros()
+			aplicarHitboxReal(true)
 		end
 
-		if Config.AutoTpMonstro and pasta and hrp then
+		if pasta then
 			for _, monstro in ipairs(pasta:GetChildren()) do
-				if not Config.AutoTpMonstro then break end
-				if monstro:IsA("Model") and monstro.Parent then
-					local parte = pegarParteBase(monstro)
-					if parte and parte:IsA("BasePart") then
-						pcall(function()
-							hrp.CFrame = parte.CFrame * CFrame.new(0, 0, -Config.DistanciaTp)
-						end)
-						if Config.AutoAtacar then
-							acionarAtaque()
-						end
-						task.wait(Config.DelayAcao)
+				if monstro:IsA("Model") then
+					if Config.UmHitAtivo then
+						forcarUmHit(monstro)
 					end
+					if Config.AutoTpMonstro and hrp then
+						local parte = pegarParteAlvo(monstro)
+						if parte and parte:IsA("BasePart") then
+							pcall(function()
+								hrp.CFrame = parte.CFrame * CFrame.new(0, 0, -Config.DistanciaTp)
+							end)
+							if Config.UmHitAtivo or Config.AutoAtacar then
+								cliqueRapido()
+							end
+							task.wait(Config.DelayAcao)
+						end
+					end
+				end
+			end
+		end
+
+		if Config.AutoAtacar then
+			cliqueRapido()
+		end
+
+		task.wait(Config.DelayAcao)
+	end
+end)
+
+-- Loop de Instant Prompt + SearchItems
+task.spawn(function()
+	while true do
+		if Config.InstantPromptAtivo then
+			prepararTodosPrompts()
+		end
+
+		if Config.AutoColetar then
+			local pastaItems = getPastaSearchItems()
+			local hrp = getHrp()
+			if pastaItems and hrp then
+				for _, desc in ipairs(pastaItems:GetDescendants()) do
+					if not Config.AutoColetar then break end
+					if desc:IsA("BasePart") or desc:IsA("Model") then
+						local parte = pegarParteAlvo(desc)
+						if parte and parte:IsA("BasePart") then
+							pcall(function()
+								hrp.CFrame = parte.CFrame * CFrame.new(0, 2, 0)
+							end)
+							if typeof(firetouchinterest) == "function" then
+								pcall(function()
+									firetouchinterest(hrp, parte, 0)
+									task.wait(0.02)
+									firetouchinterest(hrp, parte, 1)
+								end)
+							end
+						end
+					elseif desc:IsA("ProximityPrompt") then
+						dispararPromptInstantaneo(desc)
+					elseif desc:IsA("ClickDetector") and typeof(fireclickdetector) == "function" then
+						pcall(fireclickdetector, desc)
+					end
+					task.wait(0.1)
 				end
 			end
 		end
@@ -419,54 +464,18 @@ task.spawn(function()
 	end
 end)
 
--- Loop de coleta em SearchItems (incluindo subpastas)
-task.spawn(function()
-	while true do
-		if Config.AutoColetar then
-			local pastaItems = getPastaSearchItems()
-			if pastaItems then
-				for _, desc in ipairs(pastaItems:GetDescendants()) do
-					if not Config.AutoColetar then break end
-					if desc:IsA("BasePart") or desc:IsA("Model") or desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") then
-						coletarItem(desc)
-						task.wait(0.14)
-					end
-				end
-			end
-		end
-		task.wait(0.35)
-	end
-end)
-
--- Loop do ESP com vida
+-- Loop do ESP
 task.spawn(function()
 	while true do
 		if Config.EspAtivo then
-			local pasta = getPastaMonstros()
-			if pasta then
-				local validos = {}
-				for _, monstro in ipairs(pasta:GetChildren()) do
-					if monstro:IsA("Model") then
-						validos[monstro] = true
-						criarOuAtualizarEsp(monstro)
-					end
-				end
-				for modelo, entry in pairs(EspObjetos) do
-					if not validos[modelo] or not modelo.Parent then
-						for _, obj in ipairs(entry.Items) do
-							pcall(function() obj:Destroy() end)
-						end
-						EspObjetos[modelo] = nil
-					end
-				end
-			end
+			atualizarEsp()
 		end
 		task.wait(0.35)
 	end
 end)
 
 Rayfield:Notify({
-	Title = "Welo Hub Atualizado",
-	Content = "ESP, SearchItems/Coins, Hitbox e Auto Atacar prontos!",
+	Title = "Welo Hub Pronto",
+	Content = "1 Hit, Instant Prompt e Hitbox carregados.",
 	Duration = 4
 })
