@@ -1,4 +1,4 @@
--- WELO HUB - RP BRASIL V11 COMPLETO (RAYFIELD • ESP SEPARADO + SPAWN FALLBACK + AUTO FARM TP)
+-- WELO HUB - RP BRASIL V11 COMPLETO (RAYFIELD • AIMBOT SEGURO + VIEW VISÃO DAS PESSOAS + INVISÍVEL LIXO)
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
@@ -11,8 +11,16 @@ local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
+Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+    if Workspace.CurrentCamera then
+        Camera = Workspace.CurrentCamera
+    end
+end)
+
 if PlayerGui:FindFirstChild("WELO_RPBrasil_Overlay") then
-    PlayerGui.WELO_RPBrasil_Overlay:Destroy()
+    pcall(function()
+        PlayerGui:FindFirstChild("WELO_RPBrasil_Overlay"):Destroy()
+    end)
 end
 
 local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
@@ -20,7 +28,7 @@ local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
 local Window = Rayfield:CreateWindow({
     Name = "WELO HUB // RP BRASIL V11",
     LoadingTitle = "Welo Hub RP Brasil",
-    LoadingSubtitle = "Rayfield Edition • TP Farm + Spawn + ESP",
+    LoadingSubtitle = "Rayfield Edition • Aimbot Seguro + View Players + Lixo",
     ConfigurationSaving = { Enabled = false },
     KeySystem = false
 })
@@ -30,16 +38,21 @@ local Window = Rayfield:CreateWindow({
 ----------------------------------------------------
 local AimbotAtivo = false
 local FovVisivel = false
-local FovTamanho = 120
+local FovTamanho = 280
 local TeclaBindAimbot = nil
 local EsperandoTeclaBind = false
 
 local EspAtivo = false
-local EspLixoContadorAtivo = false -- Começa OFF e só liga no botão próprio
+local EspLixoContadorAtivo = false
 local InstantInteractAtivo = false
 local AntiLagAtivo = false
 local ProtecaoMovimentoAtiva = true
 local DisfarceVisualLixoAtivo = true
+
+local ViewAtivo = false
+local JogadorViewSelecionado = nil
+local ZoomOriginalMin = LocalPlayer.CameraMinZoomDistance
+local ZoomOriginalMax = LocalPlayer.CameraMaxZoomDistance
 
 local AutoFarmLixoAtivo = false
 local FarmSessionId = 0
@@ -51,7 +64,7 @@ local TeamSelecionado = nil
 local CargoSelecionado = nil
 
 local FlyAtivo = false
-local FlyVelocidade = 40
+local FlyVelocidade = 80
 local NoclipAtivo = false
 local FlyVelObj = nil
 local FlyGyroObj = nil
@@ -63,8 +76,13 @@ local TransparenciasSalvas = {}
 local function obterDescendantsOtimizado()
     local agora = os.clock()
     if #CacheDesc == 0 or (agora - UltimoCacheTempo) > 3.0 then
-        CacheDesc = Workspace:GetDescendants()
-        UltimoCacheTempo = agora
+        local ok, res = pcall(function()
+            return Workspace:GetDescendants()
+        end)
+        if ok and type(res) == "table" then
+            CacheDesc = res
+            UltimoCacheTempo = agora
+        end
     end
     return CacheDesc
 end
@@ -103,18 +121,18 @@ FovCorner.Parent = FovCircle
 
 local FovStroke = Instance.new("UIStroke")
 FovStroke.Color = Color3.fromRGB(220, 220, 220)
-FovStroke.Thickness = 1.8
+FovStroke.Thickness = 2.2
 FovStroke.Parent = FovCircle
 
 local ExternalAimBtn = Instance.new("TextButton")
 ExternalAimBtn.Name = "ExternalAimBtn"
-ExternalAimBtn.Size = UDim2.new(0, 124, 0, 38)
-ExternalAimBtn.Position = UDim2.new(0.80, 0, 0.16, 0)
+ExternalAimBtn.Size = UDim2.new(0, 160, 0, 50)
+ExternalAimBtn.Position = UDim2.new(0.76, 0, 0.16, 0)
 ExternalAimBtn.BackgroundColor3 = Color3.fromRGB(22, 22, 26)
 ExternalAimBtn.Text = "AIM: OFF"
 ExternalAimBtn.TextColor3 = Color3.fromRGB(190, 190, 198)
 ExternalAimBtn.Font = Enum.Font.GothamBold
-ExternalAimBtn.TextSize = 12
+ExternalAimBtn.TextSize = 14
 ExternalAimBtn.Active = true
 ExternalAimBtn.Draggable = true
 ExternalAimBtn.Parent = OverlayGui
@@ -125,17 +143,17 @@ ExtCorner.Parent = ExternalAimBtn
 
 local ExtStroke = Instance.new("UIStroke")
 ExtStroke.Color = Color3.fromRGB(95, 95, 105)
-ExtStroke.Thickness = 1.8
+ExtStroke.Thickness = 2
 ExtStroke.Parent = ExternalAimBtn
 
 ----------------------------------------------------
--- DISFARCE VISUAL NO CLIENTE (PARA COLETA DE LIXO)
+-- DISFARCE VISUAL NO CLIENTE (MANTIDO DURANTE TODO O LIXO)
 ----------------------------------------------------
-local function aplicarDisfarceVisualPersonagem(ativo)
+local function aplicarInvisivelCliente(esconder)
     local char = LocalPlayer.Character
     if not char then return end
 
-    if ativo then
+    if esconder then
         for _, obj in ipairs(char:GetDescendants()) do
             if obj:IsA("BasePart") and obj.Name ~= "HumanoidRootPart" then
                 if TransparenciasSalvas[obj] == nil then
@@ -169,6 +187,12 @@ local function aplicarDisfarceVisualPersonagem(ativo)
     end
 end
 
+local function manterInvisivelNoLixo()
+    if AutoFarmLixoAtivo and DisfarceVisualLixoAtivo then
+        aplicarInvisivelCliente(true)
+    end
+end
+
 local function estaFarmRodando(sessionId)
     return AutoFarmLixoAtivo and (not sessionId or FarmSessionId == sessionId)
 end
@@ -179,11 +203,63 @@ local function esperarFarmSeguro(segundos, sessionId)
         if not estaFarmRodando(sessionId) then
             return false
         end
+        manterInvisivelNoLixo()
         local passo = math.min(0.05, segundos - passado)
         task.wait(passo)
         passado += passo
     end
+    manterInvisivelNoLixo()
     return estaFarmRodando(sessionId)
+end
+
+----------------------------------------------------
+-- VIEW DA VISÃO DE OUTROS JOGADORES
+----------------------------------------------------
+local function restaurarCameraPropria()
+    pcall(function()
+        local cam = Workspace.CurrentCamera
+        if cam then
+            cam.CameraType = Enum.CameraType.Custom
+            local char = LocalPlayer.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if hum then
+                cam.CameraSubject = hum
+            end
+        end
+        LocalPlayer.CameraMinZoomDistance = ZoomOriginalMin
+        LocalPlayer.CameraMaxZoomDistance = ZoomOriginalMax
+    end)
+end
+
+local function setViewJogador(ativo)
+    ViewAtivo = ativo
+    if not ativo then
+        restaurarCameraPropria()
+        return
+    end
+
+    if not JogadorViewSelecionado or not JogadorViewSelecionado.Parent then
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LocalPlayer then
+                JogadorViewSelecionado = plr
+                break
+            end
+        end
+    end
+
+    if not JogadorViewSelecionado or JogadorViewSelecionado == LocalPlayer then
+        ViewAtivo = false
+        restaurarCameraPropria()
+        notificar("View", "Nenhum outro jogador disponível para ver a visão.", 3)
+        return
+    end
+
+    pcall(function()
+        local cam = Workspace.CurrentCamera
+        if cam then
+            cam.CameraType = Enum.CameraType.Scriptable
+        end
+    end)
 end
 
 ----------------------------------------------------
@@ -233,14 +309,12 @@ local function teleportarSeguro(targetCFrame, sessionId)
         return false
     end
 
+    manterInvisivelNoLixo()
+
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not hrp then return false end
-
-    if DisfarceVisualLixoAtivo and AutoFarmLixoAtivo then
-        aplicarDisfarceVisualPersonagem(true)
-    end
 
     if ProtecaoMovimentoAtiva and hum then
         hum.PlatformStand = false
@@ -251,6 +325,8 @@ local function teleportarSeguro(targetCFrame, sessionId)
         hrp.AssemblyAngularVelocity = Vector3.zero
         hrp.CFrame = targetCFrame
     end)
+
+    manterInvisivelNoLixo()
     return true
 end
 
@@ -258,11 +334,13 @@ RunService.Stepped:Connect(function()
     local char = LocalPlayer.Character
     if not char then return end
 
+    manterInvisivelNoLixo()
+
     if ProtecaoMovimentoAtiva then
         local hrp = char:FindFirstChild("HumanoidRootPart")
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if hrp and not FlyAtivo and not AutoFarmLixoAtivo then
-            if hrp.AssemblyLinearVelocity.Magnitude > 150 then
+            if hrp.AssemblyLinearVelocity.Magnitude > 220 then
                 hrp.AssemblyLinearVelocity = Vector3.zero
             end
         end
@@ -287,25 +365,28 @@ RunService.Stepped:Connect(function()
                 iniciarFly()
             end
 
-            local velLimitada = math.clamp(FlyVelocidade, 16, 90)
-            FlyGyroObj.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + Camera.CFrame.LookVector)
+            local velLimitada = math.clamp(FlyVelocidade, 16, 220)
+            local cam = Workspace.CurrentCamera
+            if cam then
+                FlyGyroObj.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + cam.CFrame.LookVector)
 
-            local moveDir = hum.MoveDirection
-            if moveDir.Magnitude > 0 then
-                local camLook = Camera.CFrame.LookVector
-                local camRight = Camera.CFrame.RightVector
-                local flatForward = Vector3.new(camLook.X, 0, camLook.Z)
-                local flatRight = Vector3.new(camRight.X, 0, camRight.Z)
-                if flatForward.Magnitude > 0 then flatForward = flatForward.Unit end
-                if flatRight.Magnitude > 0 then flatRight = flatRight.Unit end
+                local moveDir = hum.MoveDirection
+                if moveDir.Magnitude > 0 then
+                    local camLook = cam.CFrame.LookVector
+                    local camRight = cam.CFrame.RightVector
+                    local flatForward = Vector3.new(camLook.X, 0, camLook.Z)
+                    local flatRight = Vector3.new(camRight.X, 0, camRight.Z)
+                    if flatForward.Magnitude > 0 then flatForward = flatForward.Unit end
+                    if flatRight.Magnitude > 0 then flatRight = flatRight.Unit end
 
-                local direcao3D = (camLook * moveDir:Dot(flatForward)) + (camRight * moveDir:Dot(flatRight))
-                if direcao3D.Magnitude > 0 then
-                    direcao3D = direcao3D.Unit
+                    local direcao3D = (camLook * moveDir:Dot(flatForward)) + (camRight * moveDir:Dot(flatRight))
+                    if direcao3D.Magnitude > 0 then
+                        direcao3D = direcao3D.Unit
+                    end
+                    FlyVelObj.Velocity = direcao3D * velLimitada
+                else
+                    FlyVelObj.Velocity = Vector3.zero
                 end
-                FlyVelObj.Velocity = direcao3D * velLimitada
-            else
-                FlyVelObj.Velocity = Vector3.zero
             end
         end
     end
@@ -350,13 +431,13 @@ local function aplicarTirarLag()
 end
 
 ----------------------------------------------------
--- SPAWN NO TEAM (COM FALLBACK SE NÃO EXISTIR SPAWN DO TIME) + FORÇAR TEAM & CARGO
+-- SPAWN DO TIME (SEM FALLBACK CEGO PARA OUTRO SPAWN) + FORÇAR TEAM & CARGO
 ----------------------------------------------------
 local function irParaSpawnDoTeam(targetTeam)
-    if not targetTeam then return false, "Nenhum Team selecionado." end
+    if not targetTeam then
+        return false, "Nenhum Team selecionado."
+    end
 
-    local spawnsEspecificos = {}
-    local spawnsGenericos = {}
     local nomeTeamLower = targetTeam.Name:lower()
 
     for _, obj in ipairs(obterDescendantsOtimizado()) do
@@ -364,37 +445,14 @@ local function irParaSpawnDoTeam(targetTeam)
             local mesmaCor = (obj.TeamColor == targetTeam.TeamColor and not obj.Neutral)
             local mesmoNome = obj.Name:lower():find(nomeTeamLower, 1, true)
             if mesmaCor or mesmoNome then
-                table.insert(spawnsEspecificos, obj)
-            else
-                table.insert(spawnsGenericos, obj)
+                if teleportarSeguro(obj.CFrame + Vector3.new(0, 3.2, 0), nil) then
+                    return true, "Spawn do team (" .. obj.Name .. ")"
+                end
             end
         end
     end
 
-    if #spawnsEspecificos > 0 then
-        local escolhido = spawnsEspecificos[math.random(1, #spawnsEspecificos)]
-        if teleportarSeguro(escolhido.CFrame + Vector3.new(0, 3.2, 0), nil) then
-            return true, "Spawn do team (" .. escolhido.Name .. ")"
-        end
-    end
-
-    if #spawnsGenericos > 0 then
-        local escolhido = spawnsGenericos[math.random(1, #spawnsGenericos)]
-        if teleportarSeguro(escolhido.CFrame + Vector3.new(0, 3.2, 0), nil) then
-            return true, "Team sem spawn próprio: fui para " .. escolhido.Name
-        end
-    end
-
-    -- Fallback extra se o mapa não tiver SpawnLocation: busca partes com "spawn" no nome
-    for _, obj in ipairs(obterDescendantsOtimizado()) do
-        if obj:IsA("BasePart") and obj.Name:lower():find("spawn", 1, true) then
-            if teleportarSeguro(obj.CFrame + Vector3.new(0, 3.5, 0), nil) then
-                return true, "Fallback em " .. obj.Name
-            end
-        end
-    end
-
-    return false, "Não há SpawnLocation no mapa para esse time."
+    return false, "Esse time não tem spawn próprio. TP cancelado para não ir em spawn errado."
 end
 
 local function forcarTrocaDeTeam(targetTeam)
@@ -527,6 +585,14 @@ LocalPlayer.CharacterAdded:Connect(function()
         task.wait(0.25)
         forcarTrocaDeCargo(CargoSelecionado)
     end
+    if not ViewAtivo then
+        task.wait(0.25)
+        restaurarCameraPropria()
+    end
+    if DisfarceVisualLixoAtivo and AutoFarmLixoAtivo then
+        task.wait(0.35)
+        aplicarInvisivelCliente(true)
+    end
     if FlyAtivo then
         task.wait(0.5)
         iniciarFly()
@@ -534,15 +600,15 @@ LocalPlayer.CharacterAdded:Connect(function()
 end)
 
 ----------------------------------------------------
--- AUTO FARM LIXO POR TELEPORTE (COM DISFARCE & CHECAGEM DE CAMINHÃO)
+-- AUTO FARM LIXO POR TELEPORTE + PROMPT "LIXO" NO CAMINHÃO
 ----------------------------------------------------
 local function obterPosicaoAlvo(obj, prompt)
-    if obj and (obj:IsA("BasePart") or obj:IsA("Model")) then
-        local ok, cf = pcall(function() return obj:GetPivot() end)
-        if ok and cf then return cf.Position end
-    end
     if prompt and prompt.Parent then
         local ok, cf = pcall(function() return prompt.Parent:GetPivot() end)
+        if ok and cf then return cf.Position end
+    end
+    if obj and (obj:IsA("BasePart") or obj:IsA("Model")) then
+        local ok, cf = pcall(function() return obj:GetPivot() end)
         if ok and cf then return cf.Position end
     end
     return nil
@@ -550,11 +616,21 @@ end
 
 local function ehCaminhaoDeLixo(obj)
     if not obj then return false end
-    local n = obj.Name:lower()
-    return n:find("caminhao de lixo season 3", 1, true)
-        or n:find("caminhão de lixo season 3", 1, true)
-        or (n:find("caminhao") and n:find("lixo"))
-        or (n:find("caminhão") and n:find("lixo"))
+    local n = string.lower(tostring(obj.Name or ""))
+    return string.find(n, "caminhao de lixo season 3", 1, true) ~= nil
+        or string.find(n, "caminhão de lixo season 3", 1, true) ~= nil
+        or (string.find(n, "caminhao", 1, true) ~= nil and string.find(n, "lixo", 1, true) ~= nil)
+        or (string.find(n, "caminhão", 1, true) ~= nil and string.find(n, "lixo", 1, true) ~= nil)
+end
+
+local function ehPromptDeLixoCaminhao(prompt)
+    if not prompt or not prompt:IsA("ProximityPrompt") then return false end
+    local n = string.lower(tostring(prompt.Name or ""))
+    local act = string.lower(tostring(prompt.ActionText or ""))
+    local objTxt = string.lower(tostring(prompt.ObjectText or ""))
+    return string.find(n, "lixo", 1, true) ~= nil
+        or string.find(act, "lixo", 1, true) ~= nil
+        or string.find(objTxt, "lixo", 1, true) ~= nil
 end
 
 local function ehObjetoLixoColeta(obj, prompt)
@@ -570,8 +646,8 @@ local function ehObjetoLixoColeta(obj, prompt)
         atual = atual.Parent
     end
 
-    local n = obj.Name:lower()
-    if n:find("lixo") or n:find("trash") or n:find("saco") then
+    local n = string.lower(tostring(obj.Name or ""))
+    if string.find(n, "lixo", 1, true) or string.find(n, "trash", 1, true) or string.find(n, "saco", 1, true) then
         return true
     end
     return false
@@ -589,7 +665,7 @@ local function encontrarPromptCaminhaoLixo()
     if not caminhao then return nil, nil end
 
     for _, desc in ipairs(caminhao:GetDescendants()) do
-        if desc:IsA("ProximityPrompt") and desc.Enabled then
+        if desc:IsA("ProximityPrompt") and desc.Enabled and ehPromptDeLixoCaminhao(desc) then
             return caminhao, desc
         end
     end
@@ -597,12 +673,18 @@ local function encontrarPromptCaminhaoLixo()
     local posCam = obterPosicaoAlvo(caminhao, nil)
     if posCam then
         for _, obj in ipairs(obterDescendantsOtimizado()) do
-            if obj:IsA("ProximityPrompt") and obj.Enabled and obj.Name:lower():find("lixo") then
+            if obj:IsA("ProximityPrompt") and obj.Enabled and ehPromptDeLixoCaminhao(obj) then
                 local p = obterPosicaoAlvo(obj.Parent, obj)
-                if p and (p - posCam).Magnitude <= 35 then
+                if p and (p - posCam).Magnitude <= 45 then
                     return caminhao, obj
                 end
             end
+        end
+    end
+
+    for _, desc in ipairs(caminhao:GetDescendants()) do
+        if desc:IsA("ProximityPrompt") and desc.Enabled then
+            return caminhao, desc
         end
     end
 
@@ -610,15 +692,17 @@ local function encontrarPromptCaminhaoLixo()
 end
 
 local function dispararPromptOuClickAlvo(obj, prompt)
+    manterInvisivelNoLixo()
     if prompt and prompt.Parent and prompt.Enabled then
         pcall(function()
             prompt.HoldDuration = 0
             prompt.RequiresLineOfSight = false
-            if prompt.MaxActivationDistance < 16 then
-                prompt.MaxActivationDistance = 16
+            if prompt.MaxActivationDistance < 24 then
+                prompt.MaxActivationDistance = 24
             end
             fireproximityprompt(prompt)
         end)
+        manterInvisivelNoLixo()
         return true
     end
 
@@ -627,6 +711,7 @@ local function dispararPromptOuClickAlvo(obj, prompt)
         pcall(function()
             fireclickdetector(click)
         end)
+        manterInvisivelNoLixo()
         return true
     end
     return false
@@ -638,7 +723,7 @@ local function pararAutoFarmCompletamente(motivo)
     AutoFarmLixoAtivo = false
     FarmSessionId += 1
     PromptAlvoFarm = nil
-    aplicarDisfarceVisualPersonagem(false)
+    aplicarInvisivelCliente(false)
     if ToggleFarmRayfield then
         pcall(function()
             ToggleFarmRayfield:Set(false)
@@ -658,11 +743,12 @@ local function descarregarNoCaminhaoPorTp(sessionId)
         return false
     end
 
-    notificar("Auto Farm Lixo", "25 lixos coletados! Teleportando para o caminhão...", 3)
+    notificar("Auto Farm Lixo", "25 lixos coletados! Indo no prompt Lixo do caminhão...", 3)
 
     local tentativas = 0
-    while estaFarmRodando(sessionId) and tentativas < 12 do
+    while estaFarmRodando(sessionId) and tentativas < 15 do
         tentativas += 1
+        manterInvisivelNoLixo()
         caminhao, promptCam = encontrarPromptCaminhaoLixo()
         if not caminhao then
             pararAutoFarmCompletamente("Caminhão não está mais no mapa! Auto Farm pausado.")
@@ -672,7 +758,7 @@ local function descarregarNoCaminhaoPorTp(sessionId)
         local posDestino = promptCam and obterPosicaoAlvo(promptCam.Parent, promptCam) or obterPosicaoAlvo(caminhao, nil)
         if not posDestino then break end
 
-        teleportarSeguro(CFrame.new(posDestino + Vector3.new(0, 3.2, -3.2)), sessionId)
+        teleportarSeguro(CFrame.new(posDestino + Vector3.new(0, 2.5, 0)), sessionId)
         if not estaFarmRodando(sessionId) then return false end
 
         if promptCam and promptCam.Parent and promptCam.Enabled then
@@ -690,7 +776,7 @@ local function descarregarNoCaminhaoPorTp(sessionId)
     PromptAlvoFarm = nil
     LixosColetadosCiclo = 0
     if estaFarmRodando(sessionId) then
-        notificar("Auto Farm Lixo", "Descarga feita! Novo ciclo de 25 lixos por TP.", 3)
+        notificar("Auto Farm Lixo", "Lixo lançado no caminhão! Novo ciclo de 25.", 3)
     end
     return estaFarmRodando(sessionId)
 end
@@ -700,15 +786,16 @@ local function iniciarLoopAutoFarmLixo()
     local meuId = FarmSessionId
 
     task.spawn(function()
+        if DisfarceVisualLixoAtivo then
+            aplicarInvisivelCliente(true)
+        end
+
         while estaFarmRodando(meuId) do
+            manterInvisivelNoLixo()
             local caminhao = encontrarPromptCaminhaoLixo()
             if not caminhao then
                 pararAutoFarmCompletamente("Sem caminhão no mapa! Auto Farm parado.")
                 break
-            end
-
-            if DisfarceVisualLixoAtivo then
-                aplicarDisfarceVisualPersonagem(true)
             end
 
             local char = LocalPlayer.Character
@@ -720,7 +807,6 @@ local function iniciarLoopAutoFarmLixo()
                         break
                     end
                 else
-                    -- Busca o lixo mais próximo no mapa inteiro para teleportar até ele
                     local melhorItem = nil
                     local menorDist = math.huge
 
@@ -749,6 +835,7 @@ local function iniciarLoopAutoFarmLixo()
                             break
                         end
 
+                        manterInvisivelNoLixo()
                         dispararPromptOuClickAlvo(melhorItem.alvo, melhorItem.prompt)
                         if not esperarFarmSeguro(0.28, meuId) then
                             PromptAlvoFarm = nil
@@ -772,7 +859,7 @@ local function iniciarLoopAutoFarmLixo()
         end
 
         PromptAlvoFarm = nil
-        aplicarDisfarceVisualPersonagem(false)
+        aplicarInvisivelCliente(false)
     end)
 end
 
@@ -784,14 +871,14 @@ local function configurarPromptOuClick(obj)
         pcall(function()
             obj.HoldDuration = 0
             obj.RequiresLineOfSight = false
-            if obj.MaxActivationDistance < 16 then
-                obj.MaxActivationDistance = 16
+            if obj.MaxActivationDistance < 24 then
+                obj.MaxActivationDistance = 24
             end
         end)
     elseif obj:IsA("ClickDetector") then
         pcall(function()
-            if obj.MaxActivationDistance < 16 then
-                obj.MaxActivationDistance = 16
+            if obj.MaxActivationDistance < 24 then
+                obj.MaxActivationDistance = 24
             end
         end)
     end
@@ -831,10 +918,13 @@ Workspace.DescendantAdded:Connect(function(obj)
 end)
 
 ----------------------------------------------------
--- FOV, AIMBOT GRUDADO INSTANTÂNEO (NOVOS PLAYERS & LOBBY)
+-- FOV, AIMBOT SUAVE E SEGURO + VIEW DE JOGADORES
 ----------------------------------------------------
 local function obterParteMiraValida(char)
-    if not char then return nil end
+    if not char or not char.Parent then return nil end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum and hum.Health <= 0 then return nil end
+
     local head = char:FindFirstChild("Head")
     if head and head:IsA("BasePart") then
         return head
@@ -847,34 +937,40 @@ local function obterParteMiraValida(char)
 end
 
 local function ehAlvoValidoAimbot(plr, char)
-    if not plr or plr == LocalPlayer or not char then return false end
+    if not plr or plr == LocalPlayer or not char or not char.Parent then return false end
     local hum = char:FindFirstChildOfClass("Humanoid")
-    if hum and hum.Health <= 0 then
+    if not hum or hum.Health <= 0 then
         return false
     end
     local meuTime = LocalPlayer.Team
     local timeAlvo = plr.Team
     if meuTime and timeAlvo and meuTime == timeAlvo then
-        local nomeTime = meuTime.Name:lower()
-        if not nomeTime:find("lobby") and not nomeTime:find("sem time") and not nomeTime:find("neutral") then
+        local nomeTime = string.lower(tostring(meuTime.Name or ""))
+        if not string.find(nomeTime, "lobby", 1, true)
+            and not string.find(nomeTime, "sem time", 1, true)
+            and not string.find(nomeTime, "neutral", 1, true) then
             return false
         end
     end
     return true
 end
 
-local function pegarAlvoInstantaneoNoFov()
+local function pegarAlvoInstantaneoNoFov(cam)
+    if not cam then return nil end
     local alvoMaisProximo = nil
     local menorDistancia = FovTamanho
-    local centroTela = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+    local vp = cam.ViewportSize
+    local centroTela = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
 
     for _, plr in ipairs(Players:GetPlayers()) do
         local char = plr.Character
         if ehAlvoValidoAimbot(plr, char) then
             local parteMira = obterParteMiraValida(char)
-            if parteMira then
-                local posTela, naTela = Camera:WorldToViewportPoint(parteMira.Position)
-                if naTela and posTela.Z > 0 then
+            if parteMira and parteMira.Parent then
+                local ok, posTela, naTela = pcall(function()
+                    return cam:WorldToViewportPoint(parteMira.Position)
+                end)
+                if ok and posTela and naTela and posTela.Z > 1.5 then
                     local dist = (Vector2.new(posTela.X, posTela.Y) - centroTela).Magnitude
                     if dist <= menorDistancia then
                         menorDistancia = dist
@@ -887,25 +983,77 @@ local function pegarAlvoInstantaneoNoFov()
     return alvoMaisProximo
 end
 
-Players.PlayerAdded:Connect(function(plr)
-    plr.CharacterAdded:Connect(function(char)
-        char:WaitForChild("HumanoidRootPart", 5)
-    end)
-end)
+local function atualizarViewJogador(cam)
+    if not ViewAtivo or not cam then return false end
+    if not JogadorViewSelecionado or not JogadorViewSelecionado.Parent then
+        ViewAtivo = false
+        restaurarCameraPropria()
+        return false
+    end
 
-RunService.RenderStepped:Connect(function()
-    FovCircle.Visible = AimbotAtivo and FovVisivel
-    FovCircle.Size = UDim2.new(0, FovTamanho * 2, 0, FovTamanho * 2)
+    local charAlvo = JogadorViewSelecionado.Character
+    local headAlvo = charAlvo and (charAlvo:FindFirstChild("Head") or charAlvo:FindFirstChild("HumanoidRootPart"))
+    if headAlvo and headAlvo:IsA("BasePart") and headAlvo.Parent then
+        pcall(function()
+            cam.CameraType = Enum.CameraType.Scriptable
+            local frente = headAlvo.CFrame.LookVector
+            local origemVisao = headAlvo.Position + Vector3.new(0, 0.45, 0) + (frente * 0.4)
+            cam.CFrame = CFrame.lookAt(origemVisao, origemVisao + frente)
+        end)
+        return true
+    end
+    return false
+end
+
+local ultimoUpdateAim = 0
+
+RunService.RenderStepped:Connect(function(dt)
+    local agora = os.clock()
+    if (agora - ultimoUpdateAim) < 0.016 then return end
+    ultimoUpdateAim = agora
+
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+
+    local meuChar = LocalPlayer.Character
+    local meuHum = meuChar and meuChar:FindFirstChildOfClass("Humanoid")
+    local meuVivo = meuHum and meuHum.Health > 0
+
+    pcall(function()
+        FovCircle.Visible = AimbotAtivo and FovVisivel and (meuVivo == true) and (not ViewAtivo)
+        FovCircle.Size = UDim2.new(0, FovTamanho * 2, 0, FovTamanho * 2)
+    end)
+
+    if ViewAtivo then
+        atualizarViewJogador(cam)
+        return
+    end
+
+    if not meuVivo then return end
 
     if AutoFarmLixoAtivo and PromptAlvoFarm and PromptAlvoFarm.Parent then
         local posPrompt = obterPosicaoAlvo(PromptAlvoFarm.Parent, PromptAlvoFarm)
         if posPrompt then
-            Camera.CFrame = CFrame.lookAt(Camera.CFrame.Position, posPrompt)
+            pcall(function()
+                local posCam = cam.CFrame.Position
+                if (posPrompt - posCam).Magnitude > 1.5 then
+                    cam.CFrame = CFrame.lookAt(posCam, posPrompt)
+                end
+            end)
         end
     elseif AimbotAtivo then
-        local parteAlvo = pegarAlvoInstantaneoNoFov()
-        if parteAlvo then
-            Camera.CFrame = CFrame.lookAt(Camera.CFrame.Position, parteAlvo.Position)
+        local parteAlvo = pegarAlvoInstantaneoNoFov(cam)
+        if parteAlvo and parteAlvo.Parent then
+            pcall(function()
+                local posAlvo = parteAlvo.Position
+                local posCam = cam.CFrame.Position
+                local dist3D = (posAlvo - posCam).Magnitude
+                if dist3D > 2.0 then
+                    local alvoCf = CFrame.lookAt(posCam, posAlvo)
+                    local alfa = math.clamp((dt or 0.016) * 18, 0.1, 0.85)
+                    cam.CFrame = cam.CFrame:Lerp(alvoCf, alfa)
+                end
+            end)
         end
     end
 end)
@@ -930,9 +1078,9 @@ local function garantirEspJogador(plr)
 
     local boxGui = Instance.new("BillboardGui")
     boxGui.Name = "WELO_GlobalBox"
-    boxGui.Size = UDim2.new(3.8, 0, 5.2, 0)
+    boxGui.Size = UDim2.new(4.5, 0, 6.2, 0)
     boxGui.AlwaysOnTop = true
-    boxGui.MaxDistance = 500
+    boxGui.MaxDistance = 750
     boxGui.Enabled = false
     boxGui.Parent = OverlayGui
 
@@ -944,7 +1092,7 @@ local function garantirEspJogador(plr)
 
     local strokeBox = Instance.new("UIStroke")
     strokeBox.Name = "BoxStroke"
-    strokeBox.Thickness = 1.6
+    strokeBox.Thickness = 2.2
     strokeBox.Parent = frameBox
 
     local dados = {hl = hl, boxGui = boxGui, strokeBox = strokeBox}
@@ -953,10 +1101,20 @@ local function garantirEspJogador(plr)
 end
 
 Players.PlayerRemoving:Connect(function(plr)
+    if JogadorViewSelecionado == plr then
+        JogadorViewSelecionado = nil
+        if ViewAtivo then
+            ViewAtivo = false
+            restaurarCameraPropria()
+        end
+    end
+
     local dados = EspCacheJogadores[plr]
     if dados then
-        if dados.hl then dados.hl:Destroy() end
-        if dados.boxGui then dados.boxGui:Destroy() end
+        pcall(function()
+            if dados.hl then dados.hl:Destroy() end
+            if dados.boxGui then dados.boxGui:Destroy() end
+        end)
         EspCacheJogadores[plr] = nil
     end
 end)
@@ -964,8 +1122,10 @@ end)
 local function atualizarESPTeams()
     for plr, dados in pairs(EspCacheJogadores) do
         if not plr.Parent then
-            if dados.hl then dados.hl:Destroy() end
-            if dados.boxGui then dados.boxGui:Destroy() end
+            pcall(function()
+                if dados.hl then dados.hl:Destroy() end
+                if dados.boxGui then dados.boxGui:Destroy() end
+            end)
             EspCacheJogadores[plr] = nil
         end
     end
@@ -1002,10 +1162,10 @@ local function atualizarESPTeams()
         if not MeuLixoCounterGui or not MeuLixoCounterGui.Parent then
             MeuLixoCounterGui = Instance.new("BillboardGui")
             MeuLixoCounterGui.Name = "WELO_LixoCounterGui"
-            MeuLixoCounterGui.Size = UDim2.new(0, 150, 0, 28)
-            MeuLixoCounterGui.StudsOffset = Vector3.new(0, 3.6, 0)
+            MeuLixoCounterGui.Size = UDim2.new(0, 185, 0, 34)
+            MeuLixoCounterGui.StudsOffset = Vector3.new(0, 4.2, 0)
             MeuLixoCounterGui.AlwaysOnTop = true
-            MeuLixoCounterGui.MaxDistance = 200
+            MeuLixoCounterGui.MaxDistance = 250
             MeuLixoCounterGui.Parent = OverlayGui
 
             MeuLixoCounterLbl = Instance.new("TextLabel")
@@ -1014,7 +1174,7 @@ local function atualizarESPTeams()
             MeuLixoCounterLbl.BackgroundTransparency = 0.25
             MeuLixoCounterLbl.TextColor3 = Color3.fromRGB(120, 255, 155)
             MeuLixoCounterLbl.Font = Enum.Font.GothamBold
-            MeuLixoCounterLbl.TextSize = 11
+            MeuLixoCounterLbl.TextSize = 13
             MeuLixoCounterLbl.Parent = MeuLixoCounterGui
 
             local c = Instance.new("UICorner")
@@ -1055,7 +1215,7 @@ end
 
 -- ABA AUTO FARM (POR TELEPORTE)
 ToggleFarmRayfield = TabAutoFarm:CreateToggle({
-    Name = "Auto Farm Lixo por TP (25 / Caminhão)",
+    Name = "Auto Farm Lixo por TP (25 / Prompt Lixo)",
     CurrentValue = false,
     Callback = function(v)
         if v then
@@ -1077,15 +1237,15 @@ ToggleFarmRayfield = TabAutoFarm:CreateToggle({
             sincronizarInstantRayfield(true)
             aplicarInstantInteract()
             if DisfarceVisualLixoAtivo then
-                aplicarDisfarceVisualPersonagem(true)
+                aplicarInvisivelCliente(true)
             end
             iniciarLoopAutoFarmLixo()
-            notificar("Auto Farm TP", "Ligado! Teleportando para os lixos.", 3)
+            notificar("Auto Farm TP", "Ligado! Invisível durante a coleta.", 3)
         else
             FarmSessionId += 1
             AutoFarmLixoAtivo = false
             PromptAlvoFarm = nil
-            aplicarDisfarceVisualPersonagem(false)
+            aplicarInvisivelCliente(false)
             notificar("Auto Farm TP", "Desligado na hora.", 2.5)
         end
     end
@@ -1096,10 +1256,10 @@ TabAutoFarm:CreateToggle({
     CurrentValue = true,
     Callback = function(v)
         DisfarceVisualLixoAtivo = v
-        if not v then
-            aplicarDisfarceVisualPersonagem(false)
-        elseif AutoFarmLixoAtivo then
-            aplicarDisfarceVisualPersonagem(true)
+        if AutoFarmLixoAtivo then
+            aplicarInvisivelCliente(v)
+        elseif not v then
+            aplicarInvisivelCliente(false)
         end
     end
 })
@@ -1172,7 +1332,7 @@ TabTeams:CreateButton({
             return
         end
         local ok, msg = irParaSpawnDoTeam(TeamSelecionado)
-        notificar("Spawn", msg, 3)
+        notificar("Spawn", msg, 3.5)
     end
 })
 
@@ -1182,19 +1342,21 @@ local ToggleFovRayfield = nil
 
 local function sincronizarAimbotVisual(estado)
     AimbotAtivo = estado
-    if AimbotAtivo then
-        ExternalAimBtn.Text = "AIM: ON"
-        ExternalAimBtn.TextColor3 = Color3.fromRGB(100, 255, 140)
-        ExtStroke.Color = Color3.fromRGB(100, 255, 140)
-        FovVisivel = true
-        FovCircle.Visible = true
-    else
-        FovVisivel = false
-        FovCircle.Visible = false
-        ExternalAimBtn.Text = "AIM: OFF"
-        ExternalAimBtn.TextColor3 = Color3.fromRGB(190, 190, 198)
-        ExtStroke.Color = Color3.fromRGB(95, 95, 105)
-    end
+    pcall(function()
+        if AimbotAtivo then
+            ExternalAimBtn.Text = "AIM: ON"
+            ExternalAimBtn.TextColor3 = Color3.fromRGB(100, 255, 140)
+            ExtStroke.Color = Color3.fromRGB(100, 255, 140)
+            FovVisivel = true
+            FovCircle.Visible = true
+        else
+            FovVisivel = false
+            FovCircle.Visible = false
+            ExternalAimBtn.Text = "AIM: OFF"
+            ExternalAimBtn.TextColor3 = Color3.fromRGB(190, 190, 198)
+            ExtStroke.Color = Color3.fromRGB(95, 95, 105)
+        end
+    end)
     if ToggleAimRayfield then
         pcall(function() ToggleAimRayfield:Set(estado) end)
     end
@@ -1231,9 +1393,9 @@ ToggleFovRayfield = TabAimbot:CreateToggle({
 
 TabAimbot:CreateSlider({
     Name = "Tamanho do FOV",
-    Range = {40, 300},
-    Increment = 5,
-    CurrentValue = 120,
+    Range = {80, 800},
+    Increment = 10,
+    CurrentValue = 280,
     Callback = function(v)
         FovTamanho = v
     end
@@ -1305,7 +1467,7 @@ ToggleInstantRayfield = TabInteract:CreateToggle({
 })
 
 TabInteract:CreateButton({
-    Name = "Ativar Prompts / Botões Próximos (Até 16 Studs)",
+    Name = "Ativar Prompts / Botões Próximos (Até 24 Studs)",
     Callback = function()
         local char = LocalPlayer.Character
         if not char or not char:FindFirstChild("HumanoidRootPart") then return end
@@ -1314,13 +1476,13 @@ TabInteract:CreateButton({
         for _, obj in ipairs(obterDescendantsOtimizado()) do
             if obj:IsA("ProximityPrompt") and obj.Enabled then
                 local parentPos = obj.Parent and obj.Parent:GetPivot().Position
-                if parentPos and (parentPos - pos).Magnitude <= 16 then
+                if parentPos and (parentPos - pos).Magnitude <= 24 then
                     obj.HoldDuration = 0
                     pcall(function() fireproximityprompt(obj) end)
                 end
             elseif obj:IsA("ClickDetector") then
                 local parentPos = obj.Parent and obj.Parent:GetPivot().Position
-                if parentPos and (parentPos - pos).Magnitude <= 16 then
+                if parentPos and (parentPos - pos).Magnitude <= 24 then
                     pcall(function() fireclickdetector(obj) end)
                 end
             end
@@ -1328,7 +1490,78 @@ TabInteract:CreateButton({
     end
 })
 
--- ABA UNIVERSAL
+-- ABA UNIVERSAL (INCLUI VIEW DA VISÃO DAS PESSOAS)
+local function listarNomesJogadores()
+    local lista = {}
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer then
+            table.insert(lista, plr.Name)
+        end
+    end
+    if #lista == 0 then
+        table.insert(lista, "Nenhum jogador")
+    end
+    return lista
+end
+
+local inicialPlayers = listarNomesJogadores()
+if inicialPlayers[1] ~= "Nenhum jogador" then
+    JogadorViewSelecionado = Players:FindFirstChild(inicialPlayers[1])
+end
+
+local DropdownViewPlayer = TabUniversal:CreateDropdown({
+    Name = "Selecionar Jogador (View)",
+    Options = inicialPlayers,
+    CurrentOption = {inicialPlayers[1]},
+    MultipleOptions = false,
+    Callback = function(opt)
+        local escolhido = type(opt) == "table" and opt[1] or opt
+        local plrAlvo = Players:FindFirstChild(escolhido)
+        if plrAlvo and plrAlvo ~= LocalPlayer then
+            JogadorViewSelecionado = plrAlvo
+            notificar("View Jogador", "Alvo: " .. plrAlvo.Name, 2.2)
+        end
+    end
+})
+
+local function atualizarListaDropdownView()
+    local novosNomes = listarNomesJogadores()
+    pcall(function()
+        DropdownViewPlayer:Refresh(novosNomes, true)
+    end)
+end
+
+Players.PlayerAdded:Connect(function()
+    task.wait(0.2)
+    atualizarListaDropdownView()
+end)
+
+Players.PlayerRemoving:Connect(function()
+    task.wait(0.2)
+    atualizarListaDropdownView()
+end)
+
+TabUniversal:CreateButton({
+    Name = "Atualizar Lista de Jogadores (View)",
+    Callback = function()
+        atualizarListaDropdownView()
+        notificar("View", "Lista de jogadores atualizada.", 2)
+    end
+})
+
+TabUniversal:CreateToggle({
+    Name = "View Visão do Jogador",
+    CurrentValue = false,
+    Callback = function(v)
+        setViewJogador(v)
+        if ViewAtivo and JogadorViewSelecionado then
+            notificar("View", "Vendo a visão de " .. JogadorViewSelecionado.Name, 2.5)
+        elseif not v then
+            notificar("View", "Visão normal restaurada.", 2.2)
+        end
+    end
+})
+
 TabUniversal:CreateToggle({
     Name = "Fly (Voar)",
     CurrentValue = false,
@@ -1344,9 +1577,9 @@ TabUniversal:CreateToggle({
 
 TabUniversal:CreateSlider({
     Name = "Velocidade do Fly",
-    Range = {16, 90},
-    Increment = 2,
-    CurrentValue = 40,
+    Range = {16, 220},
+    Increment = 5,
+    CurrentValue = 80,
     Callback = function(v)
         FlyVelocidade = v
     end
@@ -1380,4 +1613,4 @@ TabUniversal:CreateButton({
 })
 
 atualizarESPTeams()
-notificar("Welo Hub RP Brasil V11", "Atualizado: ESP separado, Spawn fallback e Auto Farm TP!", 3.5)
+notificar("Welo Hub RP Brasil V11", "Script completo com Aimbot seguro e View das pessoas carregado!", 3.5)
